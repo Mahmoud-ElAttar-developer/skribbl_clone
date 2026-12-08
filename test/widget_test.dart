@@ -1,28 +1,33 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter_test/flutter_test.dart';
+import 'package:skribbl_clone/home.dart';
+import 'package:skribbl_clone/create_room_screen.dart';
+import 'package:skribbl_clone/join_room_screen.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  testWidgets('Home screen renders Create and Join buttons and navigates', (
+    WidgetTester tester,
+  ) async {
+    // تشغيل شاشة البداية داخل MaterialApp
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    // التأكد من ظهور عنوان اللعبة وأزرار الإنشاء والانضمام
+    expect(find.text('Create/Join a room to play!'), findsOneWidget);
+    expect(find.text('Create'), findsOneWidget);
+    expect(find.text('Join'), findsOneWidget);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    // اختبار الضغط على زر Create والانتقال لشاشة إنشاء الغرفة
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CreateRoomScreen), findsOneWidget);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // العودة لشاشة البداية
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    // اختبار الضغط على زر Join والانتقال لشاشة الانضمام
+    await tester.tap(find.text('Join'));
+    await tester.pumpAndSettle();
+    expect(find.byType(JoinRoomScreen), findsOneWidget);
   });
 }
