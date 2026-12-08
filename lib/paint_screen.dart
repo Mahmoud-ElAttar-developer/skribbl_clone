@@ -20,27 +20,36 @@ class PaintScreen extends StatefulWidget {
 }
 
 class _PaintScreenState extends State<PaintScreen> {
-  int maxPoints = 0;
+  // 1. Socket Connection & Room State
+  late io.Socket _socket;
+  Map dataOfRoom = {};
+  final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
+
+  // 2. Round Timer & Turn Control
   Timer? _timer;
   int start = 60;
 
-  bool isTextInputReadOnly = false;
-  List<Widget> textBlankWidget = [];
-  late io.Socket _socket;
-  Map dataOfRoom = {};
+  // 3. Canvas Drawing & Brush Properties
   List<TouchPoints?> points = [];
   StrokeCap strokeType = StrokeCap.round;
   Color selectedColor = Colors.black;
   double opacity = 1;
   double strokeWidth = 2;
+
+  // 4. Secret Word, Guessing & Chat
+  List<Widget> textBlankWidget = [];
+  bool isTextInputReadOnly = false;
+  int guessedUserCtr = 0;
+  List<Map> messages = [];
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _controller = TextEditingController();
-  List<Map> messages = [];
-  int guessedUserCtr = 0;
+
+  // 5. Scoreboard & Final Leaderboard
   List<Map<String, dynamic>> scoreboard = [];
   bool isShowFinalLeaderboard = false;
   String winner = "";
-  final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
+  int maxPoints = 0;
+
 
   @override
   void initState() {
@@ -54,175 +63,7 @@ class _PaintScreenState extends State<PaintScreen> {
     _timer?.cancel();
     super.dispose();
   }
-
-  void connect() {
-    _socket = io.io('http://10.32.238.65:3000', <String, dynamic>{
-      'transports': ['websocket'],
-      'autoConnect': false,
-    });
-    _socket.connect();
-
-    // listen to socket
-    _socket.onConnect((data) {
-      debugPrint('connected!');
-
-      if (widget.screenFrom == 'createRoom') {
-        _socket.emit('create-game', widget.data);
-      } else {
-        _socket.emit('join-game', widget.data);
-      }
-
-      _socket.on('points', (point) {
-        if (point['details'] != null) {
-          setState(() {
-            points.add(
-              TouchPoints(
-                points: Offset(
-                  (point['details']['dx']).toDouble(),
-                  (point['details']['dy']).toDouble(),
-                ),
-                paint: Paint()
-                  ..strokeCap = strokeType
-                  ..isAntiAlias = true
-                  ..color = selectedColor.withValues(alpha: opacity)
-                  ..strokeWidth = strokeWidth,
-              ),
-            );
-          });
-        } else {
-          setState(() {
-            points.add(null);
-          });
-        }
-      });
-      _socket.on('color-change', (colorString) {
-        int value = int.parse(colorString, radix: 16);
-        Color otherColor = Color(value);
-        setState(() {
-          selectedColor = otherColor;
-        });
-      });
-
-      _socket.on('stroke-width', (value) {
-        setState(() {
-          strokeWidth = value.toDouble();
-        });
-      });
-
-      _socket.on('clean-screen', (data) {
-        setState(() {
-          points.clear();
-        });
-      });
-      _socket.on('msg', (msgData) {
-        setState(() {
-          messages.add(msgData);
-          guessedUserCtr = msgData['guessedUserCtr'];
-        });
-        if (guessedUserCtr == dataOfRoom['players'].length - 1) {
-          _socket.emit('change-turn', dataOfRoom['name']);
-        }
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent + 40,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
-        );
-      });
-
-      _socket.on('closeInput', (_) {
-        _socket.emit('updateScore', widget.data['name']);
-        setState(() {
-          isTextInputReadOnly = true;
-        });
-      });
-
-      _socket.on('change-turn', (data) {
-        String oldWord = dataOfRoom['word'];
-        showDialog(
-          context: context,
-          builder: (context) {
-            Future.delayed(const Duration(seconds: 3), () {
-              setState(() {
-                dataOfRoom = data;
-                renderTextBlank(data['word']);
-                isTextInputReadOnly = false;
-                guessedUserCtr = 0;
-                start = 60;
-                points.clear();
-              });
-              if (context.mounted) {
-                Navigator.of(context).pop();
-              }
-
-              _timer!.cancel();
-              startTimer();
-            });
-            return AlertDialog(title: Center(child: Text('Word was $oldWord')));
-          },
-        );
-      });
-
-      _socket.on('updateRoom', (roomData) {
-        setState(() {
-          renderTextBlank(roomData['word']);
-          dataOfRoom = roomData;
-        });
-        if (roomData['isJoin'] != true) {
-          startTimer();
-        }
-        scoreboard.clear();
-        for (int i = 0; i < roomData['players'].length; i++) {
-          setState(() {
-            scoreboard.add({
-              'username': roomData['players'][i]['nickname'],
-              'points': roomData['players'][i]['points'].toString(),
-            });
-          });
-        }
-      });
-
-      _socket.on('notCorrectGame', (data) {
-        if (context.mounted) {
-          Navigator.of(context).pop();
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(data)));
-        }
-      });
-
-      _socket.on('updateScore', (roomData) {
-        scoreboard.clear();
-        for (int i = 0; i < roomData['players'].length; i++) {
-          setState(() {
-            scoreboard.add({
-              'username': roomData['players'][i]['nickname'],
-              'points': roomData['players'][i]['points'].toString(),
-            });
-          });
-        }
-      });
-
-      _socket.on('show-leaderboard', (roomPlayers) {
-        scoreboard.clear();
-        for (int i = 0; i < roomPlayers.length; i++) {
-          setState(() {
-            scoreboard.add({
-              'username': roomPlayers[i]['nickname'],
-              'points': roomPlayers[i]['points'].toString(),
-            });
-          });
-          if (maxPoints < int.parse(scoreboard[i]['points'])) {
-            winner = scoreboard[i]['username'];
-            maxPoints = int.parse(scoreboard[i]['points']);
-          }
-        }
-        setState(() {
-          _timer!.cancel();
-          isShowFinalLeaderboard = true;
-        });
-      });
-    });
-  }
-
+  
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
@@ -544,6 +385,173 @@ class _PaintScreenState extends State<PaintScreen> {
           start--;
         });
       }
+    });
+  }
+    void connect() {
+    _socket = io.io('http://10.32.238.65:3000', <String, dynamic>{
+      'transports': ['websocket'],
+      'autoConnect': false,
+    });
+    _socket.connect();
+
+    // listen to socket
+    _socket.onConnect((data) {
+      debugPrint('connected!');
+
+      if (widget.screenFrom == 'createRoom') {
+        _socket.emit('create-game', widget.data);
+      } else {
+        _socket.emit('join-game', widget.data);
+      }
+
+      _socket.on('points', (point) {
+        if (point['details'] != null) {
+          setState(() {
+            points.add(
+              TouchPoints(
+                points: Offset(
+                  (point['details']['dx']).toDouble(),
+                  (point['details']['dy']).toDouble(),
+                ),
+                paint: Paint()
+                  ..strokeCap = strokeType
+                  ..isAntiAlias = true
+                  ..color = selectedColor.withValues(alpha: opacity)
+                  ..strokeWidth = strokeWidth,
+              ),
+            );
+          });
+        } else {
+          setState(() {
+            points.add(null);
+          });
+        }
+      });
+      _socket.on('color-change', (colorString) {
+        int value = int.parse(colorString, radix: 16);
+        Color otherColor = Color(value);
+        setState(() {
+          selectedColor = otherColor;
+        });
+      });
+
+      _socket.on('stroke-width', (value) {
+        setState(() {
+          strokeWidth = value.toDouble();
+        });
+      });
+
+      _socket.on('clean-screen', (data) {
+        setState(() {
+          points.clear();
+        });
+      });
+      _socket.on('msg', (msgData) {
+        setState(() {
+          messages.add(msgData);
+          guessedUserCtr = msgData['guessedUserCtr'];
+        });
+        if (guessedUserCtr == dataOfRoom['players'].length - 1) {
+          _socket.emit('change-turn', dataOfRoom['name']);
+        }
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent + 40,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+        );
+      });
+
+      _socket.on('closeInput', (_) {
+        _socket.emit('updateScore', widget.data['name']);
+        setState(() {
+          isTextInputReadOnly = true;
+        });
+      });
+
+      _socket.on('change-turn', (data) {
+        String oldWord = dataOfRoom['word'];
+        showDialog(
+          context: context,
+          builder: (context) {
+            Future.delayed(const Duration(seconds: 3), () {
+              setState(() {
+                dataOfRoom = data;
+                renderTextBlank(data['word']);
+                isTextInputReadOnly = false;
+                guessedUserCtr = 0;
+                start = 60;
+                points.clear();
+              });
+              if (context.mounted) {
+                Navigator.of(context).pop();
+              }
+
+              _timer!.cancel();
+              startTimer();
+            });
+            return AlertDialog(title: Center(child: Text('Word was $oldWord')));
+          },
+        );
+      });
+
+      _socket.on('updateRoom', (roomData) {
+        setState(() {
+          renderTextBlank(roomData['word']);
+          dataOfRoom = roomData;
+        });
+        if (roomData['isJoin'] != true) {
+          startTimer();
+        }
+        scoreboard.clear();
+        for (int i = 0; i < roomData['players'].length; i++) {
+          setState(() {
+            scoreboard.add({
+              'username': roomData['players'][i]['nickname'],
+              'points': roomData['players'][i]['points'].toString(),
+            });
+          });
+        }
+      });
+
+      _socket.on('notCorrectGame', (data) {
+        if (context.mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(data)));
+        }
+      });
+
+      _socket.on('updateScore', (roomData) {
+        scoreboard.clear();
+        for (int i = 0; i < roomData['players'].length; i++) {
+          setState(() {
+            scoreboard.add({
+              'username': roomData['players'][i]['nickname'],
+              'points': roomData['players'][i]['points'].toString(),
+            });
+          });
+        }
+      });
+
+      _socket.on('show-leaderboard', (roomPlayers) {
+        scoreboard.clear();
+        for (int i = 0; i < roomPlayers.length; i++) {
+          setState(() {
+            scoreboard.add({
+              'username': roomPlayers[i]['nickname'],
+              'points': roomPlayers[i]['points'].toString(),
+            });
+          });
+          if (maxPoints < int.parse(scoreboard[i]['points'])) {
+            winner = scoreboard[i]['username'];
+            maxPoints = int.parse(scoreboard[i]['points']);
+          }
+        }
+        setState(() {
+          _timer!.cancel();
+          isShowFinalLeaderboard = true;
+        });
+      });
     });
   }
 }
